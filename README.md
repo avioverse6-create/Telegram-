@@ -1,202 +1,67 @@
-# Testgram for Android
+# IndiGram for Android
 
-Android client for [Testgram](https://github.com/glebxdlolreal/testgram) — a self-hosted Telegram-compatible server.
+Android client for the self-hosted IndiGram messaging service.
 
-## What must be configured
+## Project repositories
 
-Before building a production APK, configure these values:
+- Android client: https://github.com/avioverse6-create/Telegram-
+- Server: https://github.com/avioverse6-create/testgram (branch `dev`)
+- Original Android base: https://github.com/glebxdlolreal/testgram-android
 
-1. **Testgram server address**
-   - In `TMessagesProj/jni/tgnet/ConnectionsManager.cpp`, replace `YOUR_SERVER_IP` with your server address.
-   - Prefer a domain name. If you use a direct VPS IP locally, do not commit it to GitHub.
+This client uses the Testgram-compatible MTProto protocol to connect to the **IndiGram server**, not to Telegram's public servers.
 
-2. **App updates (`help.getAppUpdate`)**
-   - The app uses Telegram's built-in MTProto `help.getAppUpdate` standalone update flow (`ApplicationLoaderImpl.isStandalone() = true`), supporting both direct in-app APK documents (`TL_help_appUpdate.document`) and fallback URL updates (`TL_help_appUpdate.url`).
-   - Legacy installs can still be upgraded via `https://testgram.xie.su/update.json` and `https://testgram.xie.su/testgram.apk`.
+## Configure the server
 
-3. **Signing key**
-   - Keystore path used by this project:
-     ```text
-     TMessagesProj/config/testgram-release.jks
-     ```
-   - Credentials are read from `gradle.properties`:
-     ```properties
-     RELEASE_KEY_ALIAS=testgram
-     RELEASE_STORE_PASSWORD=...
-     RELEASE_KEY_PASSWORD=...
-     ```
+Before the client can connect, deploy the server and set its public address in:
 
-## How I built the APK
+`TMessagesProj/jni/tgnet/ConnectionsManager.cpp`
 
-The build was done on Ubuntu with OpenJDK 17, Android SDK command-line tools, Build Tools 36.0.0, API 36, CMake 3.22.1, and NDK 27.2.12479018.
+Find the `YOUR_SERVER_IP` value and replace it with the IndiGram server's public IP or domain. The default MTProto gateway port in this client is `20443`.
 
-### 1. Initialize submodules and install base packages
+Do not use the upstream Testgram author's server address. The client must point to an IndiGram server that you control.
+
+## Build requirements
+
+The upstream client was built on Linux with:
+
+- OpenJDK 17
+- Android SDK platform 36 and Build Tools 36.0.0
+- Android NDK 27.2.12479018
+- CMake 3.22.1
+
+Initialize native dependencies:
 
 ```bash
 git submodule update --init --recursive --depth=1
-apt-get update
-apt-get install -y openjdk-17-jdk unzip curl git
 ```
 
-### 2. Install Android command-line tools
+Build the release APK:
 
 ```bash
-mkdir -p /root/android-sdk
-curl -L -o /root/cmdline-tools.zip \
-  https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
-unzip -q /root/cmdline-tools.zip -d /root/android-sdk
+./gradlew --no-daemon --max-workers=1 :TMessagesProj_App:assembleRelease
 ```
 
-### 3. Install SDK/NDK components
+If no private signing keystore is configured, the release variant uses Android's generated debug signing key. This is only suitable for development/testing. For distribution, create your own keystore and set these local Gradle properties (do not commit the keystore or real passwords):
 
-```bash
-yes | /root/android-sdk/cmdline-tools/bin/sdkmanager \
-  --sdk_root=/root/android-sdk \
-  "build-tools;36.0.0" \
-  "platforms;android-36" \
-  "platform-tools" \
-  "ndk;27.2.12479018" \
-  "cmake;3.22.1"
+```properties
+INDIGRAM_KEYSTORE=/absolute/path/to/indigram-release.jks
+INDIGRAM_STORE_PASSWORD=...
+INDIGRAM_KEY_ALIAS=indigram
+INDIGRAM_KEY_PASSWORD=...
 ```
 
-### 4. Build release APK
+The repository ignores local `.jks` and `.keystore` files. Never commit signing keys or passwords.
 
-Use low parallelism on small VPS machines to avoid Gradle daemon crashes:
+## Current status
 
-```bash
-export ANDROID_HOME=/root/android-sdk
-export ANDROID_SDK_ROOT=/root/android-sdk
-export ANDROID_NDK_HOME=/root/android-sdk/ndk/27.2.12479018
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+- [x] Import the Testgram Android codebase.
+- [x] Remove upstream signing keystores and committed signing passwords.
+- [x] Set the IndiGram application ID and app display name.
+- [x] Remove upstream store credentials and disable Telegram/Play billing integrations.
+- [ ] Deploy the IndiGram server and configure its address above.
+- [ ] Build and test the APK against the self-hosted server.
+- [ ] Replace remaining upstream visual branding and update links.
 
-./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx4096m \
-  :TMessagesProj_App:assembleRelease
-```
+## License
 
-Output APK:
-
-```text
-TMessagesProj_App/build/outputs/apk/bundleAfat/release/app.apk
-```
-
-## Update server setup
-
-The app update checker downloads `update.json`, compares `version` and `version_code` with the installed app, then downloads `file_url` as an APK.
-
-### Files to publish
-
-```text
-/var/www/testgram.xie.su/update.json
-/var/www/testgram.xie.su/testgram.apk
-```
-
-Example:
-
-```bash
-mkdir -p /var/www/testgram.xie.su
-cp TMessagesProj_App/build/outputs/apk/bundleAfat/release/app.apk \
-  /var/www/testgram.xie.su/testgram.apk
-
-cat > /var/www/testgram.xie.su/update.json <<'JSON'
-{
-  "version": "13.4.6",
-  "version_code": 7421,
-  "file_url": "https://testgram.xie.su/testgram.apk",
-  "changelog": "Testgram Android build"
-}
-JSON
-
-chown -R www-data:www-data /var/www/testgram.xie.su
-```
-
-### nginx + SSL
-
-Install nginx and certbot:
-
-```bash
-apt-get install -y nginx certbot python3-certbot-nginx
-```
-
-Create `/etc/nginx/sites-available/testgram.xie.su`:
-
-```nginx
-server {
-    listen 80;
-    listen [::]:80;
-    server_name testgram.xie.su;
-
-    root /var/www/testgram.xie.su;
-    index update.json;
-
-    client_max_body_size 200m;
-
-    location = /update.json {
-        default_type application/json;
-        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
-        try_files $uri =404;
-    }
-
-    location = /testgram.apk {
-        default_type application/vnd.android.package-archive;
-        add_header Content-Disposition "attachment; filename=\"testgram.apk\"" always;
-        add_header Cache-Control "public, max-age=300" always;
-        try_files $uri =404;
-    }
-
-    location / {
-        try_files $uri $uri/ =404;
-    }
-}
-```
-
-Enable it and issue SSL:
-
-```bash
-ln -sf /etc/nginx/sites-available/testgram.xie.su /etc/nginx/sites-enabled/testgram.xie.su
-rm -f /etc/nginx/sites-enabled/default
-nginx -t
-systemctl reload nginx || systemctl restart nginx
-
-certbot --nginx -d testgram.xie.su \
-  --non-interactive --agree-tos --register-unsafely-without-email --redirect
-```
-
-Verify:
-
-```bash
-curl -sS https://testgram.xie.su/update.json
-curl -I https://testgram.xie.su/testgram.apk
-```
-
-## Passkey (WebAuthn) Support
-
-The client supports passkey registration and login via the Android Credential Manager API.
-
-For passkeys to work, your server domain must be verified by Android. Publish `assetlinks.json` at:
-
-```text
-https://your.domain.com/.well-known/assetlinks.json
-```
-
-Content:
-
-```json
-[{
-  "relation": ["delegate_permission/common.get-login-creds"],
-  "target": {
-    "namespace": "android_app",
-    "package_name": "pro.testgram.messenger",
-    "sha256_cert_fingerprints": ["YOUR_APK_SHA256_FINGERPRINT"]
-  }
-}]
-```
-
-Get your APK fingerprint:
-
-```bash
-keytool -list -v -keystore TMessagesProj/config/testgram-release.jks -alias your_alias | grep SHA256
-```
-
-## Server
-
-See [testgram](https://github.com/glebxdlolreal/testgram) for server setup.
+This project contains code derived from Telegram for Android and Testgram Android. It remains subject to the licenses and attribution requirements in `LICENSE` and the relevant third-party notices. IndiGram is an unofficial independent project and is not affiliated with Telegram.
