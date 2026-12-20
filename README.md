@@ -1,46 +1,202 @@
-## Telegram messenger for Android
+# Testgram for Android
 
-[Telegram](https://telegram.org) is a messaging app with a focus on speed and security. It’s superfast, simple and free.
-This repo contains the official source code for [Telegram App for Android](https://play.google.com/store/apps/details?id=org.telegram.messenger).
+Android client for [Testgram](https://github.com/glebxdlolreal/testgram) — a self-hosted Telegram-compatible server.
 
-## Creating your Telegram Application
+## What must be configured
 
-We welcome all developers to use our API and source code to create applications on our platform.
-There are several things we require from **all developers** for the moment.
+Before building a production APK, configure these values:
 
-1. [**Obtain your own api_id**](https://core.telegram.org/api/obtaining_api_id) for your application.
-2. Please **do not** use the name Telegram for your app — or make sure your users understand that it is unofficial.
-3. Kindly **do not** use our standard logo (white paper plane in a blue circle) as your app's logo.
-3. Please study our [**security guidelines**](https://core.telegram.org/mtproto/security_guidelines) and take good care of your users' data and privacy.
-4. Please remember to publish **your** code too in order to comply with the licences.
+1. **Testgram server address**
+   - In `TMessagesProj/jni/tgnet/ConnectionsManager.cpp`, replace `YOUR_SERVER_IP` with your server address.
+   - Prefer a domain name. If you use a direct VPS IP locally, do not commit it to GitHub.
 
-### API, Protocol documentation
+2. **App updates (`help.getAppUpdate`)**
+   - The app uses Telegram's built-in MTProto `help.getAppUpdate` standalone update flow (`ApplicationLoaderImpl.isStandalone() = true`), supporting both direct in-app APK documents (`TL_help_appUpdate.document`) and fallback URL updates (`TL_help_appUpdate.url`).
+   - Legacy installs can still be upgraded via `https://testgram.xie.su/update.json` and `https://testgram.xie.su/testgram.apk`.
 
-Telegram API manuals: https://core.telegram.org/api
+3. **Signing key**
+   - Keystore path used by this project:
+     ```text
+     TMessagesProj/config/testgram-release.jks
+     ```
+   - Credentials are read from `gradle.properties`:
+     ```properties
+     RELEASE_KEY_ALIAS=testgram
+     RELEASE_STORE_PASSWORD=...
+     RELEASE_KEY_PASSWORD=...
+     ```
 
-MTproto protocol manuals: https://core.telegram.org/mtproto
+## How I built the APK
 
-### Compilation Guide
+The build was done on Ubuntu with OpenJDK 17, Android SDK command-line tools, Build Tools 36.0.0, API 36, CMake 3.22.1, and NDK 27.2.12479018.
 
-**Note**: In order to support [reproducible builds](https://core.telegram.org/reproducible-builds), this repo contains dummy release.keystore,  google-services.json and filled variables inside BuildVars.java. Before publishing your own APKs please make sure to replace all these files with your own.
+### 1. Initialize submodules and install base packages
 
-You will require Android Studio 2025.1.4, Android NDK 27.2.12479018 and Android SDK 36.
+```bash
+git submodule update --init --recursive --depth=1
+apt-get update
+apt-get install -y openjdk-17-jdk unzip curl git
+```
 
-1. Clone the Telegram source code with its submodules:
-   ```bash
-   git clone --recursive --shallow-submodules https://github.com/DrKLO/Telegram.git Telegram
-   ```
-   In case you forgot the `--recursive` flag, change to the `Telegram` directory and run:
-   ```bash
-   git submodule init && git submodule update --init --recursive --depth=1
-   ```
-2. Copy your release.keystore into TMessagesProj/config
-3. Fill out RELEASE_KEY_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_STORE_PASSWORD in gradle.properties to access your  release.keystore
-4.  Go to https://console.firebase.google.com/, create two android apps with application IDs org.telegram.messenger and org.telegram.messenger.beta, turn on firebase messaging and download google-services.json, which should be copied to the same folder as TMessagesProj.
-5. Open the project in the Studio (note that it should be opened, NOT imported).
-6. Fill out values in TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java – there’s a link for each of the variables showing where and which data to obtain.
-7. You are ready to compile Telegram.
+### 2. Install Android command-line tools
 
-### Localization
+```bash
+mkdir -p /root/android-sdk
+curl -L -o /root/cmdline-tools.zip \
+  https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+unzip -q /root/cmdline-tools.zip -d /root/android-sdk
+```
 
-We moved all translations to https://translations.telegram.org/en/android/. Please use it.
+### 3. Install SDK/NDK components
+
+```bash
+yes | /root/android-sdk/cmdline-tools/bin/sdkmanager \
+  --sdk_root=/root/android-sdk \
+  "build-tools;36.0.0" \
+  "platforms;android-36" \
+  "platform-tools" \
+  "ndk;27.2.12479018" \
+  "cmake;3.22.1"
+```
+
+### 4. Build release APK
+
+Use low parallelism on small VPS machines to avoid Gradle daemon crashes:
+
+```bash
+export ANDROID_HOME=/root/android-sdk
+export ANDROID_SDK_ROOT=/root/android-sdk
+export ANDROID_NDK_HOME=/root/android-sdk/ndk/27.2.12479018
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+
+./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx4096m \
+  :TMessagesProj_App:assembleRelease
+```
+
+Output APK:
+
+```text
+TMessagesProj_App/build/outputs/apk/bundleAfat/release/app.apk
+```
+
+## Update server setup
+
+The app update checker downloads `update.json`, compares `version` and `version_code` with the installed app, then downloads `file_url` as an APK.
+
+### Files to publish
+
+```text
+/var/www/testgram.xie.su/update.json
+/var/www/testgram.xie.su/testgram.apk
+```
+
+Example:
+
+```bash
+mkdir -p /var/www/testgram.xie.su
+cp TMessagesProj_App/build/outputs/apk/bundleAfat/release/app.apk \
+  /var/www/testgram.xie.su/testgram.apk
+
+cat > /var/www/testgram.xie.su/update.json <<'JSON'
+{
+  "version": "13.4.6",
+  "version_code": 7421,
+  "file_url": "https://testgram.xie.su/testgram.apk",
+  "changelog": "Testgram Android build"
+}
+JSON
+
+chown -R www-data:www-data /var/www/testgram.xie.su
+```
+
+### nginx + SSL
+
+Install nginx and certbot:
+
+```bash
+apt-get install -y nginx certbot python3-certbot-nginx
+```
+
+Create `/etc/nginx/sites-available/testgram.xie.su`:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name testgram.xie.su;
+
+    root /var/www/testgram.xie.su;
+    index update.json;
+
+    client_max_body_size 200m;
+
+    location = /update.json {
+        default_type application/json;
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files $uri =404;
+    }
+
+    location = /testgram.apk {
+        default_type application/vnd.android.package-archive;
+        add_header Content-Disposition "attachment; filename=\"testgram.apk\"" always;
+        add_header Cache-Control "public, max-age=300" always;
+        try_files $uri =404;
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+```
+
+Enable it and issue SSL:
+
+```bash
+ln -sf /etc/nginx/sites-available/testgram.xie.su /etc/nginx/sites-enabled/testgram.xie.su
+rm -f /etc/nginx/sites-enabled/default
+nginx -t
+systemctl reload nginx || systemctl restart nginx
+
+certbot --nginx -d testgram.xie.su \
+  --non-interactive --agree-tos --register-unsafely-without-email --redirect
+```
+
+Verify:
+
+```bash
+curl -sS https://testgram.xie.su/update.json
+curl -I https://testgram.xie.su/testgram.apk
+```
+
+## Passkey (WebAuthn) Support
+
+The client supports passkey registration and login via the Android Credential Manager API.
+
+For passkeys to work, your server domain must be verified by Android. Publish `assetlinks.json` at:
+
+```text
+https://your.domain.com/.well-known/assetlinks.json
+```
+
+Content:
+
+```json
+[{
+  "relation": ["delegate_permission/common.get-login-creds"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "pro.testgram.messenger",
+    "sha256_cert_fingerprints": ["YOUR_APK_SHA256_FINGERPRINT"]
+  }
+}]
+```
+
+Get your APK fingerprint:
+
+```bash
+keytool -list -v -keystore TMessagesProj/config/testgram-release.jks -alias your_alias | grep SHA256
+```
+
+## Server
+
+See [testgram](https://github.com/glebxdlolreal/testgram) for server setup.

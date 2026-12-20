@@ -24,7 +24,7 @@ public class DialogsActivityStatusLayout extends View implements Theme.Colorable
     private final Paint fillingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF statusBarRectF = new RectF();
-    private final RectF telegramLogoRectF = new RectF();
+    private final RectF appLogoRectF = new RectF();
     private final RectF animatingRectF = new RectF();
 
     public DialogsActivityStatusLayout(Context context) {
@@ -48,13 +48,13 @@ public class DialogsActivityStatusLayout extends View implements Theme.Colorable
         statusBarRectF.set(0, 0, getMeasuredWidth(), t);
 
         final int t2 = t + h / 2 - dp(15);
-        telegramLogoRectF.set(dp(12), t2, dp(12) + dp(30), t2 + dp(30));
+        appLogoRectF.set(dp(12), t2, dp(12) + dp(30), t2 + dp(30));
     }
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         final float factor = animatorStatusBarVisible.getFloatValue();
-        lerp(telegramLogoRectF, statusBarRectF, factor, animatingRectF);
+        lerp(appLogoRectF, statusBarRectF, factor, animatingRectF);
 
         final float radius = lerp(dp(15), 0, factor);
 
